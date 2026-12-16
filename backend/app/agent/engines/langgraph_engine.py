@@ -133,6 +133,8 @@ def build_chat_openai(settings: Settings, http_client: Any | None = None) -> Bas
     assert settings.openai_api_key is not None
     return ChatOpenAI(
         model=settings.chat_model,
+        reasoning_effort="none" if settings.chat_model == "gpt-6-luna" else None,
+        use_responses_api=False if settings.chat_model == "gpt-6-luna" else None,
         api_key=settings.openai_api_key,
         base_url=settings.openai_base_url,
         timeout=settings.openai_timeout_s,

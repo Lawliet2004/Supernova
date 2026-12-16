@@ -107,6 +107,9 @@ class OpenAIChatClient:
             "model": self.model, "messages": messages, "stream": True,
             "stream_options": {"include_usage": True}, "max_completion_tokens": max_tokens,
         }
+        if self.model == "gpt-6-luna":
+            # Chat Completions supports Luna tool calling with reasoning disabled.
+            kwargs["reasoning_effort"] = "none"
         if tools:
             kwargs["tools"] = tools
             kwargs["parallel_tool_calls"] = True

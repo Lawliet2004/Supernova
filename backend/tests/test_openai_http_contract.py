@@ -91,8 +91,16 @@ def live_like(make_settings) -> Settings:
     return make_settings(OPENAI_API_KEY="sk-test-not-real", openai_max_retries=0)
 
 
+@pytest.mark.parametrize("model,input_price,output_price", [
+    ("gpt-4.1-mini", 0.40, 1.60),
+    ("gpt-6-luna", 0.10, 0.50),
+])
 async def test_tool_call_roundtrip_over_http(live_like: Settings, db: Database,
-                                             http: httpx.AsyncClient) -> None:
+                                             http: httpx.AsyncClient, model: str,
+                                             input_price: float, output_price: float) -> None:
+    live_like = live_like.model_copy(update={"chat_model": model,
+                                             "price_input_per_mtok": input_price,
+                                             "price_output_per_mtok": output_price})
     api = MockOpenAI(tool_call_response(), text_response("It is ", "42."))
     events = await run_turn(live_like, db, http, "what is 6*7", api)
     types = [e.type for e in events]
@@ -102,11 +110,15 @@ async def test_tool_call_roundtrip_over_http(live_like: Settings, db: Database,
     assert "".join(e.data["text"] for e in events if e.type == "token") == "It is 42."
     assert events[-1].data["usage"] == {"input_tokens": 120, "output_tokens": 17,
                                         "cost_usd_estimate": pytest.approx(
-                                            120 / 1e6 * 0.4 + 17 / 1e6 * 1.6)}
+                                            120 / 1e6 * input_price + 17 / 1e6 * output_price)}
 
     assert len(api.requests) == 2
     first = api.body(0)
-    assert first["model"] == "gpt-4.1-mini" and first["stream"] is True
+    assert first["model"] == model and first["stream"] is True
+    if model == "gpt-6-luna":
+        assert all(api.body(i)["reasoning_effort"] == "none" for i in range(2))
+    else:
+        assert "reasoning_effort" not in first
     assert first["stream_options"] == {"include_usage": True}
     assert first["max_completion_tokens"] == live_like.max_output_tokens
     calc = next(t for t in first["tools"] if t["function"]["name"] == "calculator")

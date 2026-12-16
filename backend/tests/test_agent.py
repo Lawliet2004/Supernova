@@ -195,7 +195,8 @@ async def test_voice_mode_prompt(settings, db, http) -> None:
 
 
 async def test_usage_recorded_and_budget_enforced(make_settings, db, http) -> None:
-    s = make_settings(daily_token_budget=100)
+    s = make_settings(daily_token_budget=100, price_input_per_mtok=0.40,
+                      price_output_per_mtok=1.60)
     r = make_runner(s, db, ScriptedLLM([text_turn("a", inp=80, out=30)]), http)
     await r.check_budget()
     conv = await r.prepare(None, "x")

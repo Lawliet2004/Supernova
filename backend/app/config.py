@@ -36,7 +36,7 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("OPENAI_API_KEY", "JARVIS_OPENAI_API_KEY")
     )
     openai_base_url: str | None = None
-    chat_model: str = "gpt-4.1-mini"
+    chat_model: str = "gpt-6-luna"
     stt_model: str = "gpt-4o-mini-transcribe"
     tts_model: str = "gpt-4o-mini-tts"
     tts_voice: str = "alloy"
@@ -59,8 +59,8 @@ class Settings(BaseSettings):
     # Cap per signed-in user per UTC day (Firebase accounts). 0 disables the cap.
     user_daily_token_budget: int = Field(default=200_000, ge=0)
     # USD per 1M tokens, used only for cost *estimates* in usage records.
-    price_input_per_mtok: float = 0.40
-    price_output_per_mtok: float = 1.60
+    price_input_per_mtok: float = 0.10
+    price_output_per_mtok: float = 0.50
     prompt_version: str = "v8"
 
     # --- Voice ----------------------------------------------------------------------------
