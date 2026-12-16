@@ -1,0 +1,999 @@
+/* Landing v3: Forecasts & AI, Automation, Cyber sections and their 2D/3D effects. */
+
+.kicker {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--l-aqua);
+  margin-bottom: 8px;
+}
+
+/* ---- split sections (copy + visual) */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(24px, 5vw, 64px);
+  align-items: center;
+}
+.split.reverse {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+}
+.split-copy h2 {
+  font-size: clamp(1.6rem, 3vw, 2.4rem);
+  letter-spacing: -0.02em;
+  margin: 0 0 12px;
+}
+.mini-list {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.mini-list li {
+  position: relative;
+  padding-left: 26px;
+  color: var(--l-muted);
+}
+.mini-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.45em;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--l-accent), var(--l-aqua));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--l-aqua) 60%, transparent);
+}
+.mini-list b {
+  color: var(--l-text);
+}
+
+/* ---- 3D canvases (forecast landscape, threat shield) */
+.scape3d,
+.shield3d {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 20px;
+  border: 1px solid var(--l-border);
+  background:
+    radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--l-aqua) 16%, transparent), transparent 60%),
+    radial-gradient(ellipse at 30% 0%, color-mix(in srgb, var(--l-accent) 18%, transparent), transparent 55%),
+    var(--l-surface);
+  overflow: hidden;
+}
+.scape3d canvas,
+.shield3d canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+.scape-legend {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  display: flex;
+  gap: 14px;
+  font-size: 0.78rem;
+  color: var(--l-muted);
+}
+.scape-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.scape-legend .hist::before {
+  background: #2a78d6;
+}
+.scape-legend .fc::before {
+  background: #1baf7a;
+}
+.scape-fallback {
+  position: absolute;
+  inset: 18% 8% 12%;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+.scape-fallback span {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(to top, #2a78d6, #9fc8ff);
+  transform-origin: bottom;
+  animation: rise 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.scape-fallback span.fc {
+  background: linear-gradient(to top, #1baf7a, #7ff0c4);
+  opacity: 0.8;
+  animation:
+    rise 1s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    breathe-y 2.6s ease-in-out 1s infinite;
+}
+@keyframes rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes breathe-y {
+  50% {
+    transform: scaleY(0.86);
+  }
+}
+
+/* ---- anomaly scan (2D) + A/B card */
+.ai-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+.anomaly-scan,
+.ab-card {
+  margin: 0;
+  background: var(--l-surface);
+  border: 1px solid var(--l-border);
+  border-radius: 18px;
+  padding: 18px;
+}
+.anomaly-scan svg {
+  width: 100%;
+  display: block;
+  overflow: hidden;
+}
+.anomaly-scan .band {
+  fill: color-mix(in srgb, var(--l-accent) 14%, transparent);
+}
+.anomaly-scan .metric {
+  fill: none;
+  stroke: var(--l-accent);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.anomaly-scan.in .metric {
+  animation: dash-in 1.6s ease-out forwards;
+}
+@keyframes dash-in {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.anomaly-scan .beam {
+  animation: beam 6s linear infinite;
+}
+@keyframes beam {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(660px);
+  }
+}
+.anomaly-scan .anom .dot {
+  fill: #ff7a45;
+}
+.anomaly-scan .anom .halo {
+  fill: none;
+  stroke: #ff7a45;
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  animation: ping 6s linear infinite;
+  animation-delay: var(--d);
+}
+.anomaly-scan .anom .tag {
+  opacity: 0;
+  animation: tag 6s linear infinite;
+  animation-delay: var(--d);
+}
+.anomaly-scan .tag rect {
+  fill: color-mix(in srgb, #ff7a45 22%, var(--l-surface));
+  stroke: #ff7a45;
+}
+.anomaly-scan .tag text {
+  fill: var(--l-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+@keyframes ping {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  18% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes tag {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  55% {
+    opacity: 1;
+  }
+  65%,
+  100% {
+    opacity: 0;
+  }
+}
+.ab-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ab-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.88rem;
+  color: var(--l-muted);
+}
+.ab-sig {
+  color: var(--l-aqua);
+  font-weight: 700;
+}
+.ab-bars {
+  display: grid;
+  gap: 10px;
+}
+.ab-bars div {
+  display: grid;
+  grid-template-columns: 20px 1fr 48px;
+  gap: 10px;
+  align-items: center;
+}
+.ab-l {
+  font-weight: 700;
+}
+.ab-v {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ab-bar {
+  height: 14px;
+  border-radius: 999px;
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s;
+}
+.ab-bar.a {
+  width: 86%;
+  background: color-mix(in srgb, var(--l-muted) 60%, transparent);
+}
+.ab-bar.b {
+  width: 100%;
+  background: linear-gradient(90deg, var(--l-accent), var(--l-aqua));
+}
+.ab-card.in .ab-bar {
+  transform: scaleX(1);
+}
+.ab-curves {
+  width: 100%;
+  height: 90px;
+}
+.ab-curves path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-dasharray: 400;
+  stroke-dashoffset: 400;
+}
+.ab-curves .ca {
+  stroke: var(--l-muted);
+}
+.ab-curves .cb {
+  stroke: var(--l-aqua);
+}
+.ab-card.in .ab-curves path {
+  animation: draw 1.8s ease-out 0.4s forwards;
+}
+
+/* ---- automation flow (2D SVG) */
+.auto-flow {
+  margin: 0;
+  background: var(--l-surface);
+  border: 1px solid var(--l-border);
+  border-radius: 20px;
+  padding: clamp(10px, 2vw, 24px);
+}
+.auto-flow svg {
+  width: 100%;
+  display: block;
+}
+.flow-track {
+  fill: none;
+  stroke: var(--l-border);
+  stroke-width: 3;
+}
+.flow-glow {
+  fill: none;
+  stroke: var(--l-accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 10;
+  opacity: 0.7;
+  animation: flow 1.4s linear infinite;
+}
+.flow-packet {
+  fill: #fff;
+}
+.flow-packet.b0 {
+  filter: drop-shadow(0 0 6px #ff7a45);
+}
+.flow-packet.b1 {
+  filter: drop-shadow(0 0 6px var(--l-aqua));
+}
+.flow-packet.b2 {
+  filter: drop-shadow(0 0 6px var(--l-violet));
+}
+.flow-node rect,
+.flow-out rect {
+  fill: var(--l-bg);
+  stroke: var(--l-accent);
+  stroke-width: 1.5;
+}
+.flow-node .glyph {
+  fill: none;
+  stroke: var(--l-text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flow-node,
+.flow-out {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  transition-delay: calc(var(--i) * 120ms);
+}
+.auto-flow.in .flow-node,
+.auto-flow.in .flow-out {
+  opacity: 1;
+}
+.flow-node.decision rect {
+  stroke: var(--l-violet);
+  fill: color-mix(in srgb, var(--l-violet) 18%, var(--l-bg));
+}
+.fl-q {
+  fill: var(--l-text);
+  font-weight: 800;
+  font-size: 15px;
+}
+.fl-label {
+  fill: var(--l-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.fl-sub {
+  fill: var(--l-muted);
+  font-size: 10.5px;
+}
+.flow-out.b0 rect {
+  stroke: #ff7a45;
+}
+.flow-out.b1 rect {
+  stroke: var(--l-aqua);
+}
+.flow-out.b2 rect {
+  stroke: var(--l-violet);
+}
+.auto-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.auto-card {
+  background: var(--l-surface);
+  border: 1px solid var(--l-border);
+  border-radius: 16px;
+  padding: 18px;
+}
+.auto-card h3 {
+  font-size: 1rem;
+  margin: 0 0 6px;
+}
+.auto-card p {
+  color: var(--l-muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+/* ---- threat shield HUD + fallback */
+.shield-hud {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  pointer-events: none;
+}
+.hud-label {
+  font-size: 0.72rem;
+  color: var(--l-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.hud-count {
+  font-size: 1.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, var(--l-aqua), #7ff0c4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hud-kind {
+  font-size: 0.8rem;
+  color: #ff9a6e;
+}
+.shield-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.shield-fallback > * {
+  grid-area: 1 / 1;
+}
+.shield-fallback .dome {
+  width: 46%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--l-aqua) 60%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--l-aqua) 14%, transparent), transparent 70%);
+  animation: breathe 3s ease-in-out infinite;
+}
+.shield-fallback .core {
+  width: 9%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--l-accent);
+  box-shadow: 0 0 30px var(--l-accent);
+}
+.shield-fallback i {
+  width: 90%;
+  height: 2px;
+  background: linear-gradient(90deg, #ff7a45, transparent 40%, transparent 60%, #ff7a45);
+  animation: incoming 2.5s ease-in infinite;
+}
+@keyframes incoming {
+  0% {
+    clip-path: inset(0 0 0 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    clip-path: inset(0 27% 0 27%);
+    opacity: 0;
+  }
+}
+
+/* ---- phishing x-ray (2D) */
+.xray {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-areas:
+    "mail badges"
+    "mail verdict";
+  gap: 16px 24px;
+  align-items: start;
+  background: var(--l-surface);
+  border: 1px solid var(--l-border);
+  border-radius: 20px;
+  padding: clamp(16px, 3vw, 28px);
+}
+.xray-mail {
+  grid-area: mail;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--l-border);
+  background: var(--l-bg);
+  padding: 16px 18px;
+  font-size: 0.9rem;
+}
+.xr-row {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--l-border) 70%, transparent);
+}
+.xr-k {
+  color: var(--l-muted);
+  min-width: 64px;
+}
+.xr-v {
+  word-break: break-all;
+}
+.xr-body {
+  margin: 12px 0;
+  color: var(--l-text);
+}
+.xr-att {
+  font-size: 0.85rem;
+}
+.hl {
+  border-radius: 4px;
+  padding: 0 2px;
+  animation: hl 8s ease-in-out infinite;
+}
+.hl.h1 {
+  animation-delay: 0.8s;
+}
+.hl.h2 {
+  animation-delay: 1.4s;
+}
+.hl.h3 {
+  animation-delay: 2.6s;
+}
+.hl.h4 {
+  animation-delay: 3.2s;
+}
+.hl.h5 {
+  animation-delay: 4s;
+}
+@keyframes hl {
+  0%,
+  4% {
+    background: transparent;
+    box-shadow: none;
+  }
+  8%,
+  70% {
+    background: color-mix(in srgb, #ff7a45 28%, transparent);
+    box-shadow: 0 0 0 1px #ff7a45;
+  }
+  85%,
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+.laser {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--l-aqua);
+  box-shadow: 0 0 14px 3px color-mix(in srgb, var(--l-aqua) 70%, transparent);
+  animation: laser 8s ease-in-out infinite;
+}
+@keyframes laser {
+  0% {
+    top: 0;
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  55% {
+    top: 100%;
+    opacity: 1;
+  }
+  60%,
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+.xray-badges {
+  grid-area: badges;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.xray-badges li {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #ff7a45 55%, var(--l-border));
+  background: color-mix(in srgb, #ff7a45 10%, var(--l-surface));
+  font-size: 0.88rem;
+  animation: badge 8s ease-in-out infinite;
+}
+.xray-badges li::before {
+  content: "⚠ ";
+  color: #ff9a6e;
+}
+.xray-badges .b1 {
+  animation-delay: 0.9s;
+}
+.xray-badges .b2 {
+  animation-delay: 1.5s;
+}
+.xray-badges .b3 {
+  animation-delay: 2.7s;
+}
+.xray-badges .b4 {
+  animation-delay: 3.3s;
+}
+.xray-badges .b5 {
+  animation-delay: 4.1s;
+}
+@keyframes badge {
+  0%,
+  3% {
+    opacity: 0.25;
+    transform: translateX(10px);
+  }
+  8%,
+  72% {
+    opacity: 1;
+    transform: none;
+  }
+  88%,
+  100% {
+    opacity: 0.25;
+    transform: translateX(10px);
+  }
+}
+.xray-verdict {
+  grid-area: verdict;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  color: #ff9a6e;
+}
+.xv-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--l-border);
+  overflow: hidden;
+}
+.xv-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--l-aqua), #fab219, #ff5a36);
+  transform-origin: left;
+  animation: verdict 8s ease-in-out infinite;
+}
+@keyframes verdict {
+  0%,
+  10% {
+    transform: scaleX(0);
+  }
+  60%,
+  85% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+.xv-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- CSS-3D carousel */
+.carousel3d {
+  perspective: 1400px;
+  height: 340px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.c3d-stage {
+  transform-style: preserve-3d;
+  transform: rotateX(-8deg);
+}
+.c3d-ring {
+  position: relative;
+  width: 220px;
+  height: 230px;
+  transform-style: preserve-3d;
+  animation: carousel 56s linear infinite;
+}
+.carousel3d:hover .c3d-ring {
+  animation-play-state: paused;
+}
+@keyframes carousel {
+  from {
+    transform: translateZ(calc(var(--r) * -1)) rotateY(0deg);
+  }
+  to {
+    transform: translateZ(calc(var(--r) * -1)) rotateY(-360deg);
+  }
+}
+.c3d-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid var(--l-border);
+  background: var(--l-surface);
+  transform: rotateY(var(--a)) translateZ(var(--r));
+  backface-visibility: hidden;
+  box-shadow: 0 20px 40px rgb(0 0 0 / 0.25);
+}
+.c3d-card strong {
+  font-size: 1.05rem;
+}
+.c3d-body {
+  color: var(--l-muted);
+  font-size: 0.9rem;
+}
+.c3d-glyph {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  font-size: 1.35rem;
+  color: #fff;
+  background: linear-gradient(135deg, var(--l-accent), var(--l-violet));
+}
+.c3d-card.t-automation .c3d-glyph {
+  background: linear-gradient(135deg, var(--l-aqua), #0f7d57);
+}
+.c3d-card.t-cyber .c3d-glyph {
+  background: linear-gradient(135deg, #ff7a45, #c2410c);
+}
+.c3d-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--l-muted);
+}
+
+/* ---- floating hero chips (2.5D float) */
+.hero-chips {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.h-chip {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--l-text);
+  background: color-mix(in srgb, var(--l-surface) 82%, transparent);
+  border: 1px solid var(--l-border);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+  animation: float-chip 7s ease-in-out infinite;
+}
+.h-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--l-aqua);
+  box-shadow: 0 0 10px var(--l-aqua);
+}
+.h-chip.c1 {
+  top: 8%;
+  left: -2%;
+}
+.h-chip.c2 {
+  top: 22%;
+  right: -4%;
+  animation-delay: -1.8s;
+}
+.h-chip.c2 i {
+  background: #ff7a45;
+  box-shadow: 0 0 10px #ff7a45;
+}
+.h-chip.c3 {
+  bottom: 18%;
+  left: -6%;
+  animation-delay: -3.5s;
+}
+.h-chip.c3 i {
+  background: var(--l-violet);
+  box-shadow: 0 0 10px var(--l-violet);
+}
+.h-chip.c4 {
+  bottom: 4%;
+  right: 6%;
+  animation-delay: -5.2s;
+}
+.h-chip.c4 i {
+  background: var(--l-accent);
+  box-shadow: 0 0 10px var(--l-accent);
+}
+@keyframes float-chip {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(0, -12px, 0) rotate(1deg);
+  }
+}
+
+/* ---- new animated feature icons */
+.i-forecast .band {
+  fill: color-mix(in srgb, var(--l-aqua) 25%, transparent);
+  stroke: none;
+  animation: breathe 2.6s ease-in-out infinite;
+  transform-origin: 26px 26px;
+}
+.i-forecast .fut {
+  stroke: var(--l-aqua);
+  stroke-dasharray: 3 4;
+  animation: flow 1.2s linear infinite;
+}
+.i-forecast circle {
+  fill: var(--l-aqua);
+  stroke: none;
+}
+.i-flow .p {
+  fill: var(--l-aqua);
+  stroke: none;
+  opacity: 0.25;
+  animation: blink-node 2.4s ease-in-out infinite;
+}
+.i-flow .p2 {
+  animation-delay: 0.8s;
+}
+.i-flow .p3 {
+  animation-delay: 1.6s;
+}
+@keyframes blink-node {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  20%,
+  40% {
+    opacity: 1;
+  }
+}
+.i-hook .alert circle {
+  fill: #ff7a45;
+  stroke: none;
+}
+.i-hook .alert path {
+  stroke: #fff;
+}
+.i-hook .alert {
+  transform-origin: 36px 32px;
+  animation: pulse-alert 1.6s ease-in-out infinite;
+}
+@keyframes pulse-alert {
+  0%,
+  100% {
+    transform: scale(0.9);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+/* ---- responsive */
+@media (max-width: 900px) {
+  .split,
+  .split.reverse,
+  .ai-row {
+    grid-template-columns: 1fr;
+  }
+  .split.reverse .split-visual {
+    order: 2;
+  }
+  .xray {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "mail"
+      "badges"
+      "verdict";
+  }
+  .carousel3d {
+    perspective: 900px;
+    height: 300px;
+  }
+  .h-chip {
+    font-size: 0.72rem;
+  }
+  /* Keep the flow diagram legible: scroll sideways instead of shrinking the text. */
+  .auto-flow {
+    overflow-x: auto;
+  }
+  .auto-flow svg {
+    min-width: 680px;
+  }
+  .h-chip.c1,
+  .h-chip.c3 {
+    left: 0;
+  }
+  .h-chip.c2 {
+    right: 0;
+  }
+}
+
+/* ---- reduced motion: everything still readable, nothing moves */
+@media (prefers-reduced-motion: reduce) {
+  .c3d-ring,
+  .h-chip,
+  .hl,
+  .laser,
+  .xray-badges li,
+  .xv-bar i,
+  .anomaly-scan .beam,
+  .anomaly-scan .anom .halo,
+  .anomaly-scan .anom .tag,
+  .flow-glow,
+  .scape-fallback span,
+  .shield-fallback *,
+  .i-forecast *,
+  .i-flow *,
+  .i-hook * {
+    animation: none !important;
+  }
+  .laser,
+  .anomaly-scan .beam {
+    display: none;
+  }
+  .anomaly-scan .metric {
+    stroke-dashoffset: 0;
+  }
+  .anomaly-scan .anom .tag,
+  .xray-badges li,
+  .i-flow .p {
+    opacity: 1;
+  }
+  .xv-bar i,
+  .ab-bar {
+    transform: none;
+    transition: none;
+  }
+  .ab-curves path {
+    stroke-dashoffset: 0;
+  }
+  .flow-node,
+  .flow-out {
+    opacity: 1;
+  }
+  /* Without motion, the carousel becomes a flat grid. */
+  .carousel3d {
+    height: auto;
+    perspective: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .c3d-stage {
+    transform: none;
+    width: 100%;
+  }
+  .c3d-ring {
+    width: auto;
+    height: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+    transform: none;
+  }
+  .c3d-card {
+    position: static;
+    transform: none;
+  }
+}

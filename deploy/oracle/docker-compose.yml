@@ -1,0 +1,47 @@
+# Jarvis on one server: the app container plus Caddy for HTTPS (automatic certificates).
+# Started by server-setup.sh, which writes JARVIS_HOST into ./.env next to this file.
+# Secrets come from the repo-root .env that deploy.ps1 uploads.
+name: jarvis
+
+services:
+  jarvis:
+    build:
+      context: ../..
+    image: jarvis:prod
+    env_file: ../../.env
+    environment:
+      JARVIS_ENV: production
+      # Caddy sets X-Forwarded-For (and drops any value sent by the client).
+      JARVIS_TRUST_PROXY_HEADERS: "true"
+    expose:
+      - "8000"
+    volumes:
+      - jarvis-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - jarvis
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      JARVIS_HOST: ${JARVIS_HOST:?JARVIS_HOST is not set; run server-setup.sh}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  jarvis-data:
+  caddy-data:
+  caddy-config:

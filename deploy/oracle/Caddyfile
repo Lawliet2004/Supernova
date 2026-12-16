@@ -1,0 +1,6 @@
+{$JARVIS_HOST} {
+	reverse_proxy jarvis:8000 {
+		# Send streamed answers (chat and phone line) on at once instead of buffering.
+		flush_interval -1
+	}
+}

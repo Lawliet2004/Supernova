@@ -1,0 +1,73 @@
+[project]
+name = "jarvis-backend"
+version = "0.1.0"
+description = "Jarvis: multilingual voice assistant backend (FastAPI + OpenAI tool-calling agent)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.54.0",
+    "openai==3.60.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "sqlalchemy[asyncio]==2.1.9",
+    "alembic==1.20.1",
+    "aiosqlite==0.22.1",
+    "httpx==0.29.0",
+    "python-multipart==0.0.34",
+    "tzdata>=2025.2",
+    "truststore==0.10.5",
+    "PyJWT==2.15.1",
+    "cryptography==51.0.0",
+    "langchain==1.5.2",
+    "langchain-core==1.8.5",
+    "langchain-openai==1.8.5",
+    "langgraph==1.2.24",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "respx==0.23.1",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+]
+
+# Third-party tool plugins register here; see app/tools/registry.py.
+# [project.entry-points."jarvis.tools"]
+# my_tool = "my_package.tools:MyTool"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["agent/prompts/*.md"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["live: calls the real OpenAI API (needs JARVIS_LIVE_TESTS=1 and a key)"]
+addopts = "-m 'not live'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B"]
+"alembic/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["alembic/", "tests/"]
