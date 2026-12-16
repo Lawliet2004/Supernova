@@ -48,8 +48,8 @@ verification, operator allowlist, tiers, audit log and residual risks.
 - **Voice**: push-to-talk, then OpenAI speech-to-text, then the agent, then OpenAI
   text-to-speech. Talking interrupts playback.
 - **Phone line**: call Jarvis from any phone's dialpad. A voice platform (Vapi) owns the
-  number and the speech; Jarvis answers as its Custom LLM, with every tool. Set up in the
-  Phone line tab, with a per-account line key and an allowlist of caller numbers. See
+  number and the speech; Jarvis answers as its Custom LLM with a restricted set of read-only
+  tools. Set up the line key and caller allowlist in the Phone line tab. See
   [`docs/PHONE.md`](docs/PHONE.md).
 
 See [`docs/PLAN.md`](docs/PLAN.md) for the architecture, decisions, roadmap and open questions.
@@ -120,13 +120,14 @@ npm run typecheck ; npm test ; npm run build
   (billed per search by OpenAI). To use Tavily or Brave instead, set `TAVILY_API_KEY` or
   `BRAVE_API_KEY`. With no provider configured, the tool is hidden from the model.
 - **Security Lab** (the "Security lab" tab):
-  1. Add your domain and publish the DNS TXT record (or the well-known file) it shows.
+  1. Add your domain and publish the DNS TXT record it shows.
   2. Click *Check DNS*.
   3. Have the server operator add the domain to
      `JARVIS_SECURITY_ALLOWED_DOMAINS=["yourcompany.com"]` and restart.
 
-  Website and port checks are then enabled for that domain. Email spoofing checks work for
-  any domain, because they only read public DNS.
+  Ownership-gated port checks are then enabled for that domain. Email spoofing checks work for
+  any domain, because they only read public DNS. Direct HTTP checks are off by default; see
+  [the Security Lab policy](docs/SECURITY.md).
 
 ## 4. Run as in production (Docker)
 

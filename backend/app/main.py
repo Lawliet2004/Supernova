@@ -25,7 +25,13 @@ from app.config import Settings, get_settings
 from app.db import Database
 from app.logging_setup import configure_logging, log
 from app.phone_api import phone_public, phone_settings
-from app.security import RateLimiter, SecurityHeadersMiddleware, build_csp, rate_limit
+from app.security import (
+    RateLimiter,
+    RequestAdmissionMiddleware,
+    SecurityHeadersMiddleware,
+    build_csp,
+    rate_limit,
+)
 from app.services import Services, build_registry
 
 logger = logging.getLogger("jarvis")
@@ -108,6 +114,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                   docs_url=None if s.env == "production" else "/docs",
                   redoc_url=None, openapi_url=None if s.env == "production" else "/openapi.json")
 
+    app.add_middleware(RequestAdmissionMiddleware, settings=s)
     app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_credentials=False,
                        allow_methods=["GET", "POST", "PATCH", "DELETE"],
                        allow_headers=["Authorization", "Content-Type", "X-Request-ID"])

@@ -30,8 +30,10 @@ review.
 - **`rules_engine`** evaluates structured conditions with a fixed operator set; it never
   evaluates code or expressions.
 
-Ownership is proven by **either** a DNS TXT record at `_jarvis-challenge.<domain>` **or** a
-file at `https://<domain>/.well-known/jarvis-verification.txt` containing a random token.
+Use the DNS TXT record at `_jarvis-challenge.<domain>` to verify ownership by default.
+Website checks and file-based verification do not run unless direct HTTP is enabled.
+Only enable `JARVIS_SECURITY_HTTP_CHECKS_ENABLED` with independently enforced network
+egress controls that block private, link-local and other non-public destinations.
 Proof expires after `JARVIS_SECURITY_VERIFICATION_TTL_DAYS` (default 30). Verifying a parent
 domain covers its subdomains.
 
@@ -73,14 +75,13 @@ sanctions or beneficial-ownership screen.
 
 ## Residual risks (known, accepted for now)
 
-1. **DNS rebinding on HTTP fetches.** httpx resolves the hostname again after
-   `resolve_public`, so a target that controls its own DNS could switch to an internal address
-   between the two lookups. TLS and port checks connect to the already-validated IP and are
-   not affected. Mitigation if needed: pin the validated IP in a custom transport.
+1. **Direct HTTP needs isolated egress.** Preflight resolution is not bound to the HTTP
+   connection. Keep HTTP disabled unless the network enforces destination restrictions.
+   TLS and port checks connect to the already-validated IP.
 2. **Rate limits and cooldowns are in-process.** With several app instances, move them to a
    shared store (for example Redis) or the reverse proxy.
-3. **Single tenant.** Verified domains are shared by everyone using the deployment. Multi-user
-   use needs per-user ownership records.
+3. **Shared sign-in modes.** Static token and no-auth development modes intentionally share
+   one owner. Use individual accounts to separate users' data.
 4. **DoH privacy.** Queried domain names are visible to the configured DoH resolver
    (`JARVIS_DOH_URL`).
 

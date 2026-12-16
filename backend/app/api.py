@@ -39,6 +39,8 @@ Me = Annotated[Principal, Depends(current_principal)]
 
 
 def _provider_http_error(exc: LLMError) -> HTTPException:
+    if exc.code == "voice_budget_exceeded":
+        return HTTPException(429, {"code": exc.code, "message": exc.user_message})
     code = 503 if exc.code in {"provider_not_configured", "provider_auth"} or exc.retryable \
         else 400 if exc.code in {"unsupported_audio", "empty_audio"} else 502
     return HTTPException(code, {"code": exc.code, "message": exc.user_message})

@@ -39,7 +39,7 @@ import secrets
 import sys
 import time
 import uuid
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -145,25 +145,36 @@ class PasswordHasher:
 class FailureTracker:
     """Failed sign-ins per email address, in process memory (see RateLimiter's caveat)."""
 
-    def __init__(self, limit: int = FAIL_LIMIT, window_s: float = FAIL_WINDOW_S) -> None:
+    def __init__(self, limit: int = FAIL_LIMIT, window_s: float = FAIL_WINDOW_S,
+                 max_keys: int = 50_000) -> None:
         self.limit, self.window_s = limit, window_s
-        self._fails: dict[str, deque[float]] = defaultdict(deque)
+        self.max_keys = max(1, max_keys)
+        self._fails: OrderedDict[str, deque[float]] = OrderedDict()
 
-    def _recent(self, key: str) -> deque[float]:
-        q = self._fails[key]
-        now = time.monotonic()
-        while q and now - q[0] > self.window_s:
+    def _recent(self, key: str, now: float) -> deque[float]:
+        cutoff = now - self.window_s
+        while self._fails and next(iter(self._fails.values()))[-1] < cutoff:
+            self._fails.popitem(last=False)
+        q = self._fails.get(key)
+        if q is None:
+            return deque()
+        while q and q[0] < cutoff:
             q.popleft()
         return q
 
     def blocked(self, key: str) -> bool:
-        return len(self._recent(key)) >= self.limit
+        return len(self._recent(key, time.monotonic())) >= self.limit
 
     def add(self, key: str) -> None:
-        self._recent(key).append(time.monotonic())
-        if len(self._fails) > 50_000:
-            for k in [k for k, v in self._fails.items() if not v][:25_000]:
-                del self._fails[k]
+        now = time.monotonic()
+        q = self._recent(key, now)
+        if len(q) >= self.limit:
+            return
+        q.append(now)
+        self._fails[key] = q
+        self._fails.move_to_end(key)
+        if len(self._fails) > self.max_keys:
+            self._fails.popitem(last=False)
 
     def clear(self, key: str) -> None:
         self._fails.pop(key, None)
@@ -225,11 +236,22 @@ class LocalAccounts:
                 "provider": "password"}
 
     async def _start_session(self, uid: str, email: str, name: str | None,
-                             user_agent: str | None) -> dict[str, Any]:
+                             user_agent: str | None, *, expected_hash: str,
+                             new_hash: str | None = None) -> dict[str, Any]:
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
         now = _now()
         expires = now + timedelta(days=self.s.auth_session_days)
         async with self.db.sessionmaker() as s:
+            # Lock/recheck the credential row in the same write transaction as issuance.
+            # Password changes and disables write this same row before revoking sessions.
+            q = update(LocalCredential).where(LocalCredential.user_id == uid,
+                                              LocalCredential.disabled.is_(False),
+                                              LocalCredential.password_hash == expected_hash)
+            result = await s.execute(q.values(
+                password_hash=new_hash if new_hash is not None else LocalCredential.password_hash)
+                .execution_options(synchronize_session=False))
+            if getattr(result, "rowcount", 0) != 1:
+                raise AuthError(*BAD_LOGIN)
             await s.execute(delete(AuthSession).where(AuthSession.user_id == uid,
                                                       AuthSession.expires_at <= now))
             s.add(AuthSession(id=_token_id(token), user_id=uid, created_at=now,
@@ -242,6 +264,11 @@ class LocalAccounts:
     # -- account lifecycle ----------------------------------------------------------
     async def create_account(self, email: str, password: str, name: str | None = None) -> str:
         """Create an account and return its uid. No sign-up or allow-list checks (admin use)."""
+        uid, _ = await self._create_account(email, password, name)
+        return uid
+
+    async def _create_account(self, email: str, password: str,
+                              name: str | None) -> tuple[str, str]:
         email = normalize_email(email)
         self.check_password_rules(password)
         password_hash = await self._hash(password)
@@ -256,7 +283,7 @@ class LocalAccounts:
             except IntegrityError as exc:
                 raise AuthError("email_exists", "An account with this email already exists. "
                                 "Sign in instead.", 409) from exc
-        return uid
+        return uid, password_hash
 
     async def sign_up(self, email: str, password: str, name: str | None,
                       user_agent: str | None) -> dict[str, Any]:
@@ -265,9 +292,9 @@ class LocalAccounts:
                             "administrator to create one for you.", 403)
         email = normalize_email(email)
         self.check_policy(email)
-        uid = await self.create_account(email, password, name)
+        uid, password_hash = await self._create_account(email, password, name)
         return await self._start_session(uid, email, (name or "").strip()[:200] or None,
-                                         user_agent)
+                                         user_agent, expected_hash=password_hash)
 
     async def sign_in(self, email: str, password: str,
                       user_agent: str | None) -> dict[str, Any]:
@@ -285,15 +312,13 @@ class LocalAccounts:
             raise AuthError("user_disabled", "This account has been disabled. Contact your "
                             "administrator.", 403)
         self.check_policy(email)
+        new_hash = (await self._hash(password)
+                    if self.hasher.needs_rehash(cred.password_hash) else None)
+        session = await self._start_session(cred.user_id, email,
+                                            user.display_name if user else None, user_agent,
+                                            expected_hash=cred.password_hash, new_hash=new_hash)
         self.failures.clear(email)
-        if self.hasher.needs_rehash(cred.password_hash):
-            new_hash = await self._hash(password)
-            async with self.db.sessionmaker() as s:
-                await s.execute(update(LocalCredential).where(LocalCredential.email == email)
-                                .values(password_hash=new_hash))
-                await s.commit()
-        return await self._start_session(cred.user_id, email,
-                                         user.display_name if user else None, user_agent)
+        return session
 
     async def change_password(self, uid: str, current: str, new: str, keep_token: str) -> None:
         """Change the password and sign out every other session of this account."""
@@ -308,17 +333,27 @@ class LocalAccounts:
             self.failures.add(cred.email)
             raise AuthError("wrong_password", "Your current password isn't right.", 400)
         self.check_password_rules(new)
-        await self._set_password(cred.email, new, keep=_token_id(keep_token))
+        await self._set_password(cred.email, new, keep=_token_id(keep_token),
+                                 expected_hash=cred.password_hash)
 
-    async def _set_password(self, email: str, password: str, keep: str | None = None) -> None:
+    async def _set_password(self, email: str, password: str, keep: str | None = None,
+                            *, expected_hash: str | None = None) -> None:
+        uid = await self._uid(email)
         password_hash = await self._hash(password)
         async with self.db.sessionmaker() as s:
-            cred = await s.get(LocalCredential, email)
-            if cred is None:
+            update_cred = update(LocalCredential).where(LocalCredential.user_id == uid)
+            if expected_hash is not None:
+                update_cred = update_cred.where(LocalCredential.disabled.is_(False),
+                                               LocalCredential.password_hash == expected_hash)
+            result = await s.execute(update_cred.values(password_hash=password_hash,
+                                                        password_changed_at=_now())
+                                     .execution_options(synchronize_session=False))
+            if getattr(result, "rowcount", 0) != 1:
+                if expected_hash is not None:
+                    raise AuthError("credentials_changed", "Account changed. Sign in again.",
+                                    409)
                 raise AuthError("account_not_found", f"No account for {email}.", 404)
-            cred.password_hash = password_hash
-            cred.password_changed_at = _now()
-            q = delete(AuthSession).where(AuthSession.user_id == cred.user_id)
+            q = delete(AuthSession).where(AuthSession.user_id == uid)
             if keep:
                 q = q.where(AuthSession.id != keep)
             await s.execute(q)

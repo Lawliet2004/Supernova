@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +27,8 @@ from app.agent.engine import AgentEngine, TurnGuard
 from app.agent.llm import LLMError
 from app.agent.prompts import system_prompt
 from app.agent.runner_events import AgentEvent
+from app.budget import BudgetExceededError as BudgetExceededError
+from app.budget import release_chat, reserve_chat
 from app.config import Settings
 from app.db import LOCAL_USER_ID, Conversation, Database, Message, UsageRecord
 from app.logging_setup import log
@@ -33,12 +36,6 @@ from app.tools.base import ToolContext
 from app.tools.registry import ToolRegistry
 
 logger = logging.getLogger("jarvis.agent")
-
-
-class BudgetExceededError(Exception):
-    def __init__(self, scope: str = "deployment") -> None:
-        super().__init__(scope)
-        self.scope = scope  # deployment | user
 
 
 class ConversationNotFoundError(Exception):
@@ -65,6 +62,7 @@ class AgentRunner:
         self.engine = engine
         self.tool_ctx = tool_ctx
         self.user_id = tool_ctx.user_id
+        self._prepared: tuple[str, int] | None = None
 
     def estimate_cost(self, inp: int, out: int) -> float:
         return round(inp / 1e6 * self.s.price_input_per_mtok
@@ -91,18 +89,23 @@ class AgentRunner:
                 conv = Conversation(user_id=self.user_id, title=_title(user_text))
                 s.add(conv)
                 await s.flush()
-            s.add(Message(conversation_id=conv.id, role="user", content=user_text))
+            message = Message(conversation_id=conv.id, role="user", content=user_text)
+            s.add(message)
+            await s.flush()
             await s.commit()
+            self._prepared = (conv.id, message.id)
             return conv.id
 
     async def _history(self, conversation_id: str) -> list[dict[str, Any]]:
         """Recent user/assistant turns, newest-first trimmed to a char budget."""
         async with self.db.sessionmaker() as s:
-            rows = (await s.scalars(
-                select(Message).where(Message.conversation_id == conversation_id,
-                                      Message.role.in_(("user", "assistant")))
-                .order_by(Message.id.desc()).limit(self.s.history_max_messages + 1)
-            )).all()
+            query = select(Message).where(Message.conversation_id == conversation_id,
+                                          Message.role.in_(("user", "assistant")))
+            if self._prepared is not None and self._prepared[0] == conversation_id:
+                # Another request may have persisted a newer turn while this one waits on SSE.
+                query = query.where(Message.id <= self._prepared[1])
+            rows = (await s.scalars(query.order_by(Message.id.desc())
+                                   .limit(self.s.history_max_messages + 1))).all()
         out: list[dict[str, Any]] = []
         used = 0
         for m in rows:  # newest first; always keep the current user message
@@ -118,6 +121,22 @@ class AgentRunner:
         return out
 
     async def run(self, conversation_id: str, *, voice: bool = False) -> AsyncIterator[AgentEvent]:
+        try:
+            hold_id = await reserve_chat(self.db, self.s, self.user_id, self.engine.model)
+        except BudgetExceededError as exc:
+            # A concurrent request may have claimed the remaining allowance after check_budget.
+            code = "user_budget_exceeded" if exc.scope == "user" else "daily_budget_exceeded"
+            yield AgentEvent("error", {"code": code, "retryable": True,
+                                       "message": "Chat allowance is busy or used up. Try later."})
+            return
+        try:
+            async with aclosing(self._run(conversation_id, voice=voice)) as events:
+                async for event in events:
+                    yield event
+        finally:
+            await asyncio.shield(release_chat(self.db, hold_id))
+
+    async def _run(self, conversation_id: str, *, voice: bool) -> AsyncGenerator[AgentEvent, None]:
         st = TurnState()
         system = system_prompt(self.s.prompt_version, voice=voice)
         history = await self._history(conversation_id)

@@ -7,17 +7,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
+from app.agent.engine import AgentEngine
 from app.agent.llm import LLMError
 from app.agent.runner import AgentRunner, BudgetExceededError, ConversationNotFoundError
-from app.auth import Principal, bearer, current_principal
+from app.auth import AuthError, FirebaseAuthenticator, Principal, bearer, current_principal
+from app.db import LOCAL_USER_ID, LocalCredential
 from app.logging_setup import log
 from app.phone import (
     SAY_DISABLED,
@@ -36,10 +41,12 @@ from app.phone import (
     log_refusal,
     say,
 )
-from app.services import Services
+from app.services import Services, build_engine
+from app.tools.registry import ToolRegistry
 
 logger = logging.getLogger("jarvis.phone")
 MAX_BODY_BYTES = 2_000_000
+PHONE_TOOLS = ("calculator", "get_current_time", "business_days")
 NO_STORE = {"Cache-Control": "no-store"}
 SSE_HEADERS = {"X-Accel-Buffering": "no", "Cache-Control": "no-store"}
 
@@ -57,24 +64,88 @@ Me = Annotated[Principal, Depends(current_principal)]
 phone_public = APIRouter()
 
 
+class _PhoneCustomer(BaseModel):
+    number: str | None = Field(default=None, max_length=40)
+
+
+class _PhoneCall(BaseModel):
+    id: str | None = Field(default=None, max_length=256)
+    customer: _PhoneCustomer | None = None
+
+
+class _PhonePart(BaseModel):
+    text: str | None = Field(default=None, max_length=100_000)
+
+
+class _PhoneMessage(BaseModel):
+    role: str = Field(max_length=32)
+    content: str | list[_PhonePart] | None = None
+
+
+class _PhoneTurn(BaseModel):
+    stream: bool = True
+    call: _PhoneCall | None = None
+    customer: _PhoneCustomer | None = None
+    messages: list[_PhoneMessage] = Field(default_factory=list, max_length=1000)
+
+
+async def _phone_owner_active(svc: Services, user_id: str) -> bool:
+    provider = svc.settings.resolved_auth_provider
+    if provider in {"token", "none"}:
+        return user_id == LOCAL_USER_ID
+    if provider == "local":
+        async with svc.db.sessionmaker() as session:
+            disabled = await session.scalar(select(LocalCredential.disabled).where(
+                LocalCredential.user_id == user_id))
+        return disabled is False
+    if not isinstance(svc.auth, FirebaseAuthenticator) or svc.auth.admin is None:
+        return False
+    try:
+        owner = await svc.auth.admin.lookup(user_id)
+    except (AuthError, httpx.HTTPError, ValueError, KeyError):
+        return False
+    return (owner is not None and owner.get("localId") == user_id
+            and owner.get("disabled", False) is False)
+
+
+async def _phone_engine(request: Request, svc: Services) -> tuple[ToolRegistry, AgentEngine]:
+    state = request.app.state
+    if getattr(state, "phone_engine_lock", None) is None:
+        state.phone_engine_lock = asyncio.Lock()
+    async with state.phone_engine_lock:
+        cached: tuple[ToolRegistry, AgentEngine] | None = getattr(state, "phone_engine", None)
+        if cached is not None:
+            return cached
+        registry = ToolRegistry()
+        for name in PHONE_TOOLS:
+            tool = svc.registry.get(name)
+            if tool is not None:
+                registry.register(tool)
+        llm = svc.llm() if svc.llm_factory or svc.settings.agent_engine == "native" else None
+        engine = await asyncio.to_thread(build_engine, svc.settings, registry, llm)
+        state.phone_engine = registry, engine
+        return registry, engine
+
+
 @phone_public.post("/phone/vapi/chat/completions", response_model=None)
 async def vapi_turn(request: Request, svc: Svc) -> Response:
     """One caller turn. Always answers in speakable text when the caller is not allowed, so
-    the caller hears why instead of silence; only a bad key gets an HTTP error."""
-    if int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
-        raise HTTPException(413, {"code": "too_large", "message": "Request too large."})
+    the caller hears why instead of silence."""
     line = await PhoneLines(svc.db).by_key(bearer(request) or "")
     if line is None:
         raise HTTPException(401, {"code": "invalid_line_key",
                                   "message": "Unknown phone line key."},
                             headers={"WWW-Authenticate": "Bearer"})
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BODY_BYTES:
+            raise HTTPException(413, {"code": "too_large", "message": "Request too large."})
+        data.extend(chunk)
     try:
-        body: dict[str, Any] = await request.json()
-        if not isinstance(body, dict):
-            raise ValueError
+        body = _PhoneTurn.model_validate_json(data, strict=True).model_dump(exclude_none=True)
     except ValueError as exc:
-        raise HTTPException(400, {"code": "invalid_json", "message": "Body must be a JSON "
-                                  "object."}) from exc
+        raise HTTPException(400, {"code": "invalid_json",
+                                  "message": "Invalid phone request."}) from exc
     streaming = body.get("stream", True) is not False
     lines = PhoneLines(svc.db)
     user_id = line.user_id
@@ -84,6 +155,10 @@ async def vapi_turn(request: Request, svc: Svc) -> Response:
             return StreamingResponse(say(text), media_type="text/event-stream",
                                      headers=SSE_HEADERS)
         return JSONResponse(Completion().whole(text), headers=NO_STORE)
+
+    wait = svc.limiter.check(f"phone:{user_id}")
+    if wait is not None:
+        return reply("You're going a bit fast for me. Give me a moment and ask again.")
 
     caller = caller_number(body)
     if not line.enabled:
@@ -98,9 +173,8 @@ async def vapi_turn(request: Request, svc: Svc) -> Response:
         await lines.note_call(user_id, refused=caller)
         return reply(SAY_REFUSED)
 
-    wait = svc.limiter.check(f"phone:{user_id}")
-    if wait is not None:
-        return reply("You're going a bit fast for me. Give me a moment and ask again.")
+    if not await _phone_owner_active(svc, user_id):
+        return reply(SAY_DISABLED)
 
     text = last_user_text(body)
     if text is None:
@@ -109,10 +183,10 @@ async def vapi_turn(request: Request, svc: Svc) -> Response:
     text = text[: s.max_user_message_chars]
 
     try:
-        engine = svc.engine()
+        registry, engine = await _phone_engine(request, svc)
     except LLMError as exc:
         return reply(exc.user_message)
-    runner = AgentRunner(s, svc.db, svc.registry, engine,
+    runner = AgentRunner(s, svc.db, registry, engine,
                          svc.tool_context(None, user_id=user_id))
     conv_id = conversation_id_for_call(user_id, call_id(body))
     try:

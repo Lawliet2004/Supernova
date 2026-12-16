@@ -22,7 +22,7 @@ from __future__ import annotations
 import ipaddress
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -91,7 +91,7 @@ class SecurityService:
         self.http = http
         self.allowlist = [normalize_domain(d) for d in settings.security_allowed_domains]
         self._tier_hits: dict[int, deque[float]] = defaultdict(deque)
-        self._last: dict[tuple[str, str], float] = {}
+        self._last: OrderedDict[tuple[str, str], float] = OrderedDict()
 
     # ------------------------------------------------------------------ policy
     async def authorize(self, *, tool: str, target: str, tier: int, caller: str,
@@ -128,6 +128,10 @@ class SecurityService:
                 return ("not_allowlisted", f"{domain} is verified but not on the server "
                         "operator's allowlist (JARVIS_SECURITY_ALLOWED_DOMAINS).")
         now = time.monotonic()
+        while self._last and now - next(iter(self._last.values())) >= max(
+            TIER_COOLDOWN_S.values()
+        ):
+            self._last.popitem(last=False)
         hits = self._tier_hits[tier]
         while hits and now - hits[0] > 60:
             hits.popleft()
@@ -139,7 +143,10 @@ class SecurityService:
             wait = int(cooldown - (now - last)) + 1
             return ("rate_limited", f"{domain} was checked recently. Try again in {wait}s.")
         hits.append(now)
-        self._last[(tool, domain)] = now
+        if cooldown:
+            key = (tool, domain)
+            self._last[key] = now
+            self._last.move_to_end(key)
         return None
 
     async def _audit(self, tool: str, target: str, tier: int, outcome: str, reason: str,
@@ -231,7 +238,13 @@ class SecurityService:
         records = await doh_query(self.http, self.s.doh_url, f"{CHALLENGE_PREFIX}.{domain}", "TXT")
         return any(r.strip() == f"{TOKEN_PREFIX}{token}" for r in records)
 
+    def require_http_checks(self) -> None:
+        if not self.s.security_http_checks_enabled:
+            raise ToolError("Direct HTTP checks are disabled on this deployment.",
+                            code="unavailable")
+
     async def _check_file(self, domain: str, token: str) -> bool:
+        self.require_http_checks()
         await resolve_public(domain)
         try:
             resp = await self.http.get(f"https://{domain}{WELL_KNOWN_PATH}",

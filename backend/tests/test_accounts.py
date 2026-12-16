@@ -4,12 +4,14 @@ session checks, sign-out everywhere, password changes, admin actions and data is
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from sqlalchemy import select
 
 from app.accounts import FailureTracker, LocalAccounts, PasswordHasher
+from app.auth import AuthError
 from app.db import AuthSession, Conversation, LocalCredential, Task, User
 
 LOCAL: dict[str, Any] = {"auth_provider": "local"}
@@ -47,6 +49,21 @@ def test_failure_tracker_window() -> None:
     assert t.blocked("a") and not t.blocked("b")
     t.clear("a")
     assert not t.blocked("a")
+
+
+def test_failure_tracker_expires_entries_and_caps_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 10.0
+    monkeypatch.setattr("app.accounts.time", SimpleNamespace(monotonic=lambda: now))
+    t = FailureTracker(limit=1, window_s=5, max_keys=2)
+    assert not t.blocked("never-seen")
+    assert not t._fails
+    for key in ("a", "b", "c"):
+        t.add(key)
+    assert list(t._fails) == ["b", "c"]
+    assert t.blocked("b")
+    now += 6.0
+    assert not t.blocked("b")
+    assert not t._fails
 
 
 async def test_auto_picks_local_and_config_advertises_it(make_client) -> None:
@@ -164,6 +181,28 @@ async def test_change_password_keeps_this_session_only(make_client) -> None:
     new = await c.post("/api/auth/login",
                        json={"email": "alice@acme.com", "password": "a new passphrase"})
     assert new.status_code == 200
+
+
+async def test_session_issuance_requires_current_password_hash(make_client) -> None:
+    c, svc = await make_client(**LOCAL)
+    original_token = await signup(c)
+    assert isinstance(svc.auth, LocalAccounts)
+    async with svc.db.sessionmaker() as s:
+        cred = await s.get(LocalCredential, "alice@acme.com")
+        assert cred is not None
+        uid, old_hash = cred.user_id, cred.password_hash
+    await svc.auth.set_password("alice@acme.com", "another valid passphrase")
+
+    # A stale credential snapshot must not issue a session or persist a rehash.
+    with pytest.raises(AuthError, match="don't match"):
+        await svc.auth._start_session(uid, "alice@acme.com", "Alice", None,
+                                      expected_hash=old_hash, new_hash="unused")
+    assert (await c.get("/api/me", headers=bearer(original_token))).status_code == 401
+    async with svc.db.sessionmaker() as s:
+        assert (await s.execute(select(AuthSession))).scalars().all() == []
+    login = await c.post("/api/auth/login", json={"email": "alice@acme.com",
+                                                "password": "another valid passphrase"})
+    assert login.status_code == 200
 
 
 async def test_disabled_account_is_locked_out_at_once(make_client) -> None:

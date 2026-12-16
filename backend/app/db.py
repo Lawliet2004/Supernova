@@ -7,6 +7,7 @@ Alembic migrations in ``backend/alembic``.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -143,6 +144,14 @@ class UsageRecord(Base):
     cost_usd_estimate: Mapped[float] = mapped_column(default=0.0)
 
 
+class PaidAdmissionLock(Base):
+    """One coordination row per paid operation, shared across application workers."""
+
+    __tablename__ = "paid_admission_locks"
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+
+
 class Task(Base):
     """Workspace to-dos. Created by the user or by the assistant (``source``)."""
 
@@ -220,6 +229,7 @@ class Database:
             if path and path != ":memory:":
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.engine: AsyncEngine = create_async_engine(url, pool_pre_ping=True)
+        self.paid_admission_lock = asyncio.Lock()
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def create_all(self) -> None:

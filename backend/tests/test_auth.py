@@ -20,9 +20,17 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from fastapi import HTTPException, Request
 from pydantic import SecretStr, ValidationError
 
-from app.auth import GOOGLE_CERTS_URL, GOOGLE_TOKEN_URL, IDENTITY_TOOLKIT, ServiceAccount
+from app.auth import (
+    GOOGLE_CERTS_URL,
+    GOOGLE_TOKEN_URL,
+    IDENTITY_TOOLKIT,
+    ServiceAccount,
+    current_principal,
+    require_user,
+)
 from app.config import Settings
 from app.db import Task, User
 from tests.conftest import ScriptedLLM, parse_sse, text_turn
@@ -31,6 +39,16 @@ PROJECT = "jarvis-test"
 ISSUER = f"https://securetoken.google.com/{PROJECT}"
 LOOKUP = f"{IDENTITY_TOOLKIT}/projects/{PROJECT}/accounts:lookup"
 UPDATE = f"{IDENTITY_TOOLKIT}/projects/{PROJECT}/accounts:update"
+
+
+async def test_principal_requires_auth_dependency_even_in_none_mode() -> None:
+    request = Request({"type": "http"})
+    with pytest.raises(HTTPException) as error:
+        current_principal(request)
+    assert error.value.status_code == 401
+    principal = await require_user(Settings(env="test", auth_provider="none"))(request)
+    assert principal.is_local
+    assert current_principal(request) == principal
 
 
 def _keypair() -> tuple[rsa.RSAPrivateKey, str]:

@@ -8,8 +8,9 @@ from typing import Protocol
 import openai
 
 from app.agent.llm import LLMError, map_openai_error
+from app.budget import BudgetExceededError, reserve_voice
 from app.config import Settings
-from app.db import Database, UsageRecord
+from app.db import Database
 
 ALLOWED_AUDIO_TYPES = {
     "audio/webm", "audio/ogg", "audio/mpeg", "audio/mp3", "audio/mp4", "audio/m4a",
@@ -68,17 +69,23 @@ class VoiceService:
         if not audio:
             raise LLMError("empty_audio", "No audio received.")
         filename = f"speech.{EXT_FOR_TYPE.get(base_type, 'webm')}"
-        text = await self.provider.transcribe(audio, filename, language)
-        await self._usage("stt", self.s.stt_model, len(audio), user_id)
-        return text
+        await self._usage("stt", self.s.stt_model, len(audio), user_id,
+                          self.s.daily_stt_bytes, self.s.user_daily_stt_bytes)
+        return await self.provider.transcribe(audio, filename, language)
 
     async def speak(self, text: str, voice: str | None,
                     user_id: str = "local") -> AsyncIterator[bytes]:
-        await self._usage("tts", self.s.tts_model, len(text), user_id)
+        await self._usage("tts", self.s.tts_model, len(text), user_id,
+                          self.s.daily_tts_chars, self.s.user_daily_tts_chars)
         async for chunk in self.provider.speak(text, voice or self.s.tts_voice):
             yield chunk
 
-    async def _usage(self, kind: str, model: str, units: int, user_id: str) -> None:
-        async with self.db.sessionmaker() as s:
-            s.add(UsageRecord(kind=kind, model=model, units=units, user_id=user_id))
-            await s.commit()
+    async def _usage(self, kind: str, model: str, units: int, user_id: str,
+                     daily: int, per_user: int) -> None:
+        try:
+            await reserve_voice(self.db, kind, model, units, user_id, daily, per_user)
+        except BudgetExceededError as exc:
+            raise LLMError(
+                "voice_budget_exceeded",
+                "Today's speech allowance is used up. It resets at midnight UTC.",
+            ) from exc

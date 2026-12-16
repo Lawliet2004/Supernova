@@ -441,5 +441,7 @@ def require_user(settings: Settings) -> Callable[[Request], Awaitable[Principal]
 
 def current_principal(request: Request) -> Principal:
     """The authenticated caller (set by ``require_user``)."""
-    p: Principal = getattr(request.state, "principal", LOCAL_PRINCIPAL)
+    p: Principal | None = getattr(request.state, "principal", None)
+    if p is None:
+        raise AuthError("not_signed_in", "Please sign in.").http()
     return p

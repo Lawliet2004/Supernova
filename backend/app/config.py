@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     history_max_messages: int = Field(default=20, ge=0, le=200)
     history_max_chars: int = Field(default=24_000, ge=1000)
     max_user_message_chars: int = Field(default=4000, ge=100)
-    # Hard cap on tokens across the whole deployment per UTC day. 0 disables the cap.
+    # Admission threshold for chat tokens across this deployment per UTC day; 0 disables it.
     daily_token_budget: int = Field(default=2_000_000, ge=0)
     # Cap per signed-in user per UTC day (Firebase accounts). 0 disables the cap.
     user_daily_token_budget: int = Field(default=200_000, ge=0)
@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     # --- Voice ----------------------------------------------------------------------------
     max_audio_bytes: int = 10 * 1024 * 1024
     max_tts_chars: int = 4000
+    # Daily submitted units, not provider-billed duration or price. 0 disables a limit.
+    daily_stt_bytes: int = Field(default=256 * 1024 * 1024, ge=0)
+    user_daily_stt_bytes: int = Field(default=32 * 1024 * 1024, ge=0)
+    daily_tts_chars: int = Field(default=200_000, ge=0)
+    user_daily_tts_chars: int = Field(default=40_000, ge=0)
 
     # --- Authentication ---------------------------------------------------------------------
     # auto: firebase when FIREBASE_PROJECT_ID is set, else token when JARVIS_ACCESS_TOKEN is
@@ -165,6 +170,8 @@ class Settings(BaseSettings):
     # Tier 1 (one HTTPS request to read headers/TLS) also requires verification + allowlist.
     # Setting false allows tier 1 for any public domain (still rate-limited and audited).
     security_passive_requires_verification: bool = True
+    # Direct HTTP checks require an operator-managed, isolated egress path.
+    security_http_checks_enabled: bool = False
     security_verification_ttl_days: int = Field(default=30, ge=1, le=365)
     doh_url: str = "https://cloudflare-dns.com/dns-query"
 
@@ -225,6 +232,8 @@ class Settings(BaseSettings):
             raise ValueError("Set both FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY, or "
                              "neither (or use FIREBASE_SERVICE_ACCOUNT_FILE).")
         if self.env == "production":
+            if "auth_signup_enabled" not in self.model_fields_set:
+                self.auth_signup_enabled = False
             if provider == "none":
                 raise ValueError(
                     "Production needs authentication so the deployment cannot be used "

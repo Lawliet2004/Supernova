@@ -3,7 +3,7 @@
 A phone call travels over the mobile carrier's network, so it can only reach a real phone
 number. Jarvis uses a voice platform, **Vapi**, for that part: Vapi owns the number and turns
 the caller's speech into text and Jarvis's replies back into speech. Jarvis does the thinking,
-with all its tools, as a Vapi "Custom LLM".
+with a small read-only tool set, as a Vapi "Custom LLM".
 
 ```
 your phone ──call──▶ Vapi number ──speech-to-text──▶ POST /phone/vapi/chat/completions
@@ -56,8 +56,9 @@ Vapi bills per minute.
 - Caller ID can be spoofed. The allowlist keeps out wrong numbers and strangers, not a
   determined attacker who knows both the Vapi number and your number. Keep the number
   private, and switch the line off when you are not using it.
-- Anyone who can call the line can use every tool your account can, by voice. Security Lab
-  scans still need their usual ownership proof and confirmations.
+- Phone tools are limited to calculator, time and business days. Phone calls cannot run
+  account tools or Security Lab checks. The owner must be active; Firebase phone lines need
+  a service account capable of checking owner status.
 - **Replace key** revokes the old key at once. **Delete line** removes the key and the
   allowlist.
 - Vapi receives the call audio, the transcript and Jarvis's replies. Review its data

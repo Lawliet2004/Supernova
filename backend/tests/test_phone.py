@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.accounts import LocalAccounts
 from app.phone import (
     SAY_DISABLED,
     SAY_GREETING,
@@ -202,3 +203,32 @@ async def test_settings_need_sign_in(make_client: Any) -> None:
                                       ("(+1) 415.555.0100", "+14155550100")])
 def test_normalize_number(raw: str, want: str) -> None:
     assert normalize_number(raw) == want
+
+
+
+async def test_suspended_owner_cannot_start_phone_turn(make_client: Any) -> None:
+    llm = ScriptedLLM()
+    client, svc = await make_client(llm=llm, auth_provider="local", auth_scrypt_log_n=10)
+    email = "phone-owner@example.org"
+    signup = await client.post("/api/auth/signup", json={
+        "email": email, "password": "ordinary test password", "name": "Owner",
+    })
+    assert signup.status_code == 201
+    client.headers.update(auth(signup.json()["token"]))
+    key = await line(client, callers=[ME])
+    assert isinstance(svc.auth, LocalAccounts)
+    await svc.auth.set_disabled(email, True)
+    result = await client.post(URL, json=turn(("user", "Hello")), headers=auth(key))
+    assert chunks(result.text)[0] == SAY_DISABLED
+    assert not llm.calls
+
+
+async def test_phone_exposes_only_low_risk_tools(make_client: Any) -> None:
+    llm = ScriptedLLM([text_turn("Hello.")])
+    client, _ = await make_client(llm=llm)
+    key = await line(client, callers=[ME])
+    result = await client.post(URL, json=turn(("user", "Hello")), headers=auth(key))
+    assert chunks(result.text)[0] == "Hello."
+    assert {tool["function"]["name"] for tool in llm.calls[0]["tools"]} == {
+        "calculator", "get_current_time", "business_days",
+    }

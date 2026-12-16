@@ -308,3 +308,12 @@ def test_no_offensive_tools_registered() -> None:
                         "phishing_analyzer", "lookalike_domains", "security_posture_assessment",
                         "cyber_risk_quantifier"}
     assert len(sec_tools.COMMON_PORTS) == 17
+
+
+async def test_http_verification_is_off_by_default(make_client) -> None:
+    c, _svc = await make_client()
+    added = await c.post("/api/security/domains", json={"domain": "owned.com"})
+    assert added.status_code == 200
+    result = await c.post("/api/security/domains/owned.com/verify", json={"method": "file"})
+    assert result.status_code == 503
+    assert result.json()["detail"]["code"] == "unavailable"

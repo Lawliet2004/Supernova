@@ -185,6 +185,7 @@ class WebsiteSecurityTool(Tool[DomainInput, WebsiteSecurityOutput]):
         domain = await _security(ctx).authorize(
             tool=self.name, target=args.domain, tier=PASSIVE, caller=ctx.caller,
             client_ip=ctx.client_ip, owner=ctx.user_id)
+        _security(ctx).require_http_checks()
         addrs = await resolve_public(domain)
         resp, final_url = await _safe_get(ctx.http, f"https://{domain}/", domain)
         https_redirect = await _http_redirects_to_https(ctx.http, domain)
