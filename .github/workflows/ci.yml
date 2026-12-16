@@ -55,7 +55,7 @@ jobs:
         run: docker build -t jarvis:ci .
       - name: Smoke test container
         run: |
-          docker run -d --name j -p 8000:8000 \
+          docker run -d --name jarvis-ci -p 8000:8000 \
             -e OPENAI_API_KEY=sk-ci-placeholder \
             -e JARVIS_ACCESS_TOKEN=ci-token-0123456789-abcdefghij \
             jarvis:ci
@@ -63,4 +63,4 @@ jobs:
           curl -sf localhost:8000/readyz
           curl -sf localhost:8000/ | grep -q '<div id="root">'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/tools)" = 401
-          docker logs j
+          docker logs jarvis-ci
